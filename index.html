@@ -38,6 +38,8 @@
   .ring-label { position:absolute; font-size:11px; font-weight:700; color:#9a8d7e; pointer-events:none; }
   .homebtn { position:absolute; top:14px; right:14px; z-index:20; border:none; background:#fff; border-radius:12px;
              font-size:20px; padding:6px 10px; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,.12); }
+  .rvzone { border:2px dashed #d9cfc0; border-radius:14px; padding:10px 6px; background:#fbf8f3; }
+  .rvzone.hl { border-color:#d97b5a; background:#fdeee5; }
   .pcard { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#fff; border-radius:14px;
            padding:14px 18px; font-size:18px; font-weight:700; box-shadow:0 4px 14px rgba(0,0,0,.18); cursor:grab; z-index:5;
            max-width:70%; text-align:center; }
@@ -62,7 +64,7 @@
 <canvas id="confetti"></canvas>
 <script>
 "use strict";
-const VERSION = "1.4";
+const VERSION = "1.5";
 const $app = document.getElementById("app");
 const LS = { set: "mc-settings", lim: "mc-limits", lastRitual: "mc-last-ritual" };
 
@@ -323,7 +325,7 @@ function renderCard() {
     "</div>" +
     '<div style="text-align:center"><button class="btn small" id="undoBtn" ' + (rt.history.length ? "" : "disabled") + ' onclick="undoAssign()">↩️ Zurück</button></div>'
   );
-  makeDraggable(document.getElementById("draggable"), p.id, false);
+  makeDraggable(document.getElementById("draggable"), p.id);
 }
 function drawRings(field) {
   const W = field.clientWidth, c = W / 2;
@@ -352,7 +354,7 @@ function ringFromDist(field, dx, dy) {
   return "none";
 }
 const ringName = k => k === "inner" ? "⭐ Inner Circle" : k === "middle" ? "🌿 Middle Circle" : k === "outer" ? "🌊 Outer Circle" : "🚫 Kein Circle";
-function makeDraggable(el, personId, board) {
+function makeDraggable(el, personId) {
   const field = el.closest("#field");
   drawRings(field);
   let sx = 0, sy = 0, dragging = false;
@@ -366,7 +368,7 @@ function makeDraggable(el, personId, board) {
     el.style.left = (e.clientX - fr.left) + "px"; el.style.top = (e.clientY - fr.top) + "px";
     el.style.transform = "translate(-50%,-50%)";
     const ring = ringFromDist(field, e.clientX - fr.left - fr.width / 2, e.clientY - fr.top - fr.height / 2);
-    const hint = field.querySelector(board ? "#drophint" : "#drophint");
+    const hint = field.querySelector("#drophint");
     if (hint) {
       hint.style.display = "block"; hint.textContent = ringName(ring);
       hint.style.background = ring === "inner" ? "#fde3d3" : ring === "middle" ? "#e8f0dd" : ring === "outer" ? "#e3ecf5" : "#eee8e0";
@@ -377,7 +379,6 @@ function makeDraggable(el, personId, board) {
   el.addEventListener("pointerup", () => {
     if (!dragging) return; dragging = false;
     const ring = el.dataset.ring;
-    if (board) { boardMove(personId, ring, el); return; }
     if (ring) {
       rt.history.push(rt.queue[rt.idx]);
       rt.assign[personId] = ring; rt.idx++;
@@ -397,71 +398,101 @@ function countsOf(assign) {
   Object.values(assign || rt.assign).forEach(k => c[k]++);
   return c;
 }
+// ---------- Ritual: 3. Kreis für Kreis prüfen ----------
+const REVIEW = ["inner", "middle", "outer", "none"];
+const NEIGH = { inner: { right: "middle" }, middle: { left: "inner", right: "outer" },
+                outer: { left: "middle", right: "none" }, none: { left: "outer" } };
+function limStr(k) { return k === "none" ? "" : " / " + limits[k]; }
 function ritualResult() {
   st.screen = "ritual-result";
-  const c = countsOf(), lim = limits;
-  const row = k => {
-    const L = k === "none" ? null : lim[k + ""]; // none unbegrenzt
-    const over = L !== null && c[k] > L;
-    return '<div class="listrow"><span class="badge b-' + k + '">' + ringName(k) + '</span><span class="count ' + (over ? "over" : "ok") + '">' + c[k] + (L !== null ? " / " + L : "") + "</span></div>";
-  };
-  const anyOver = (c.inner > lim.inner) || (c.middle > lim.middle) || (c.outer > lim.outer);
+  const c = countsOf();
+  const anyOver = c.inner > limits.inner || c.middle > limits.middle || c.outer > limits.outer;
   render(
     "<h1>🔄 Kreis-Ritual</h1>" +
-    '<div class="sub">Schritt 3 von 4 · Ergebnis</div>' +
-    '<div class="card">' + row("inner") + row("middle") + row("outer") + row("none") + "</div>" +
-    (anyOver
-      ? '<div class="card">⛔ Limits überschritten. Verschiebe Personen so, dass es wieder passt – erst dann kannst du speichern.</div>' +
-        '<button class="btn orange" onclick="openBoard()">✏️ Alle gleichzeitig ziehen</button>'
-      : '<button class="btn green" onclick="saveRitual()">✅ Ergebnis speichern</button>') +
-    (rt.phase === "board" || anyOver ? "" : "")
+    '<div class="sub">Schritt 3 von 4 · Ergebnis nach dem Ziehen</div>' +
+    '<div class="card"><div class="count">' + "Inner: <b>" + c.inner + "</b> · Middle: <b>" + c.middle + "</b> · Outer: <b>" + c.outer + "</b> · Rest draußen: <b>" + c.none + "</b></div>" +
+    (anyOver ? '<div class="hint" style="margin-top:6px">Ein Limit ist überschritten – du kommst gleich Kreis für Kreis zum Anpassen.</div>' : "") + "</div>" +
+    '<button class="btn green" onclick="reviewStart()">▶️ Weiter: Kreis für Kreis prüfen</button>'
   );
 }
-function openBoard() {
-  st.screen = "ritual-board";
-  const c = countsOf();
-  const cnt = k => '<span class="count ' + ((k !== "none" && c[k] > limits[k]) ? "over" : "ok") + '" id="cnt_' + k + '">' + ringName(k) + ": " + c[k] + (k !== "none" ? " / " + limits[k] : "") + "</span>";
+function reviewStart() { rt.circIdx = 0; renderReviewIntro(); }
+function renderReviewIntro() {
+  if (rt.circIdx >= REVIEW.length) { finalSummary(); return; }
+  const k = REVIEW[rt.circIdx];
+  st.screen = "ritual-review";
+  const over = k !== "none" && countsOf()[k] > limits[k];
   render(
-    "<h1>✏️ Limit-Ausgleich</h1>" +
-    '<div class="sub">Zieh die Karten in die Kreise, bis die Zahlen (oben) grün sind. Danach oben auf Speichern.</div>' +
-    '<div class="card" id="countbar" style="display:flex;flex-direction:column;gap:2px">' + cnt("inner") + cnt("middle") + cnt("outer") + cnt("none") + "</div>" +
-    '<div id="field" style="max-width:460px"></div>' +
-    '<button class="btn green" id="boardSave" onclick="boardSaveCheck()">✅ Speichern</button>'
+    "<h1>" + ringName(k) + "</h1>" +
+    '<div class="sub">Prüfung ' + (rt.circIdx + 1) + " von " + REVIEW.length + "</div>" +
+    '<div class="card"><div class="count ' + (over ? "over" : "ok") + '">' + countsOf()[k] + limStr(k) + (over ? " · über Limit" : "") + "</div>" +
+    "Passt der " + ringName(k) + " so?</div>" +
+    '<button class="btn green" onclick="reviewNext()">✅ Passt, weiter</button>' +
+    '<button class="btn orange" onclick="renderReviewEdit()">✏️ Anpassen</button>'
   );
-  const field = document.getElementById("field");
-  drawRings(field);
-  // Chips platzieren: pro Kreis im Ring verteilen
-  const byRing = { inner: [], middle: [], outer: [], none: [] };
-  rt.order.map(id => st.people.find(p => p.id === id)).forEach(p => byRing[rt.assign[p.id]].push(p));
-  Object.entries(byRing).forEach(([k, arr]) => arr.forEach((p, i) => {
-    const frac = { inner: [0.10, 0.155], middle: [0.345, 0.40], outer: [0.585, 0.64], none: [0.855, 0.92] }[k];
-    const rad = (frac[0] + (i % 6) * 0.008) * field.clientWidth;
-    const ang = (i / Math.max(arr.length, 1)) * Math.PI * 2 + (k === "none" ? 0.4 : 0);
+}
+function reviewNext() { rt.circIdx++; renderReviewIntro(); }
+function renderReviewEdit() {
+  const k = REVIEW[rt.circIdx], n = NEIGH[k];
+  st.screen = "ritual-review-edit";
+  const zone = (side, dir) => {
+    const t = n[side];
+    if (!t) return '<div class="rvzone" style="flex:0 0 26px"></div>';
+    const over = t !== "none" && countsOf()[t] > limits[t];
+    return '<div class="rvzone" id="zone_' + side + '" data-target="' + t + '" style="flex:0 0 90px">' +
+      '<div class="ring-label" style="position:static;transform:none;text-align:center">' + ringName(t) + '</div>' +
+      '<div class="count ' + (over ? "over" : "ok") + '" style="text-align:center">' + countsOf()[t] + limStr(t) + "</div></div>";
+  };
+  const persons = rt.order.map(id => st.people.find(p => p.id === id)).filter(p => rt.assign[p.id] === k);
+  const over = k !== "none" && countsOf()[k] > limits[k];
+  render(
+    "<h1>✏️ " + ringName(k) + " <span class='" + (over ? "over" : "ok") + "'>(" + countsOf()[k] + limStr(k) + ")</span></h1>" +
+    '<div class="sub">Personen nach links oder rechts in den Nachbar-Kreis schieben. Loslassen in der Mitte = bleibt drin.</div>' +
+    '<div class="card" id="rvEdit" data-k="' + k + '" style="display:flex;gap:10px;align-items:stretch;padding:12px">' +
+    zone("left", -1) +
+    '<div style="flex:1;display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start" id="rvCenter">' +
+    (persons.length ? "" : '<div class="hint">niemand drin</div>') + "</div>" +
+    zone("right", 1) + "</div>" +
+    '<button class="btn green" onclick="reviewNext()">✅ Fertig, weiter</button>'
+  );
+  persons.forEach(p => {
     const chip = document.createElement("div");
-    chip.className = "chip"; chip.textContent = p.name; chip.style.cursor = "grab";
-    chip.style.left = (field.clientWidth / 2 + Math.cos(ang) * rad) + "px";
-    chip.style.top = (field.clientHeight / 2 + Math.sin(ang) * rad) + "px";
-    chip.dataset.ring = k; field.appendChild(chip);
-    makeDraggable(chip, p.id, true);
-  }));
-  boardSaveCheck();
-}
-function boardMove(personId, ring, el) {
-  rt.assign[personId] = ring; el.dataset.ring = ring;
-  const c = countsOf();
-  ["inner", "middle", "outer", "none"].forEach(k => {
-    const e = document.getElementById("cnt_" + k);
-    if (e) { e.textContent = ringName(k) + ": " + c[k] + (k !== "none" ? " / " + limits[k] : "");
-      e.className = "count " + ((k !== "none" && c[k] > limits[k]) ? "over" : "ok"); }
+    chip.className = "chip"; chip.style.position = "static"; chip.textContent = p.name;
+    document.getElementById("rvCenter").appendChild(chip);
+    let drag = false;
+    chip.addEventListener("pointerdown", e => { drag = true; chip.setPointerCapture(e.pointerId);
+      chip.style.position = "fixed"; chip.style.zIndex = 60; chip.style.pointerEvents = "none"; move(e); e.preventDefault(); });
+    const move = e => {
+      chip.style.left = e.clientX + "px"; chip.style.top = e.clientY + "px"; chip.style.transform = "translate(-50%,-50%)";
+      const ed = document.getElementById("rvEdit").getBoundingClientRect();
+      const fx = (e.clientX - ed.left) / ed.width;
+      ["left", "right"].forEach(s => { const z = document.getElementById("zone_" + s); if (z) z.classList.toggle("hl", n[s] && ((s === "left" && fx < 0.25) || (s === "right" && fx > 0.75))); });
+    };
+    chip.addEventListener("pointermove", e => { if (drag) move(e); });
+    chip.addEventListener("pointerup", e => {
+      if (!drag) return; drag = false;
+      const ed = document.getElementById("rvEdit").getBoundingClientRect();
+      const fx = (e.clientX - ed.left) / ed.width;
+      let target = null;
+      if (n.left && fx < 0.25) target = n.left;
+      else if (n.right && fx > 0.75) target = n.right;
+      if (target) { rt.assign[p.id] = target; renderReviewEdit(); }
+      else renderReviewEdit();
+    });
   });
-  boardSaveCheck();
 }
-function boardSaveCheck() {
+function finalSummary() {
+  st.screen = "ritual-final";
   const c = countsOf();
   const ok = c.inner <= limits.inner && c.middle <= limits.middle && c.outer <= limits.outer;
-  const b = document.getElementById("boardSave");
-  if (b) { b.disabled = !ok; b.textContent = ok ? "✅ Speichern" : "⛔ Noch über den Limits"; }
-  return ok;
+  render(
+    "<h1>🔄 Finales Ergebnis</h1>" +
+    '<div class="card">' +
+    REVIEW.map(k => '<div class="listrow"><span class="badge b-' + k + '">' + ringName(k) + "</span>" +
+      '<span class="count ' + ((k !== "none" && c[k] > limits[k]) ? "over" : "ok") + '">' + c[k] + limStr(k) + "</span></div>").join("") + "</div>" +
+    (ok ? '<button class="btn green" onclick="saveRitual()">✅ Ergebnis speichern</button>'
+        : '<div class="card">⛔ Noch über den Limits. Verschiebe im Schritt mit dem roten Zähler ein paar Personen nach außen.</div>' +
+          '<button class="btn orange" onclick="reviewStart()">↩️ Nochmal prüfen</button>')
+  );
 }
 async function saveRitual() {
   render('<div class="card" style="text-align:center"><span class="spin"></span> Speichere in Baserow …</div>');
