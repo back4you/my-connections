@@ -60,7 +60,7 @@
 <canvas id="confetti"></canvas>
 <script>
 "use strict";
-const VERSION = "1.1";
+const VERSION = "1.2";
 const $app = document.getElementById("app");
 const LS = { set: "mc-settings", lim: "mc-limits", lastRitual: "mc-last-ritual" };
 
@@ -68,6 +68,7 @@ const LS = { set: "mc-settings", lim: "mc-limits", lastRitual: "mc-last-ritual" 
 const DEFAULTS = {
   token: "", tablePeople: "", tableRel: "",
   fName: "Name", fCircle: "Circle", fDatum: "Datum", fFokus: "Fokus", fCheck: "Checkliste", fIdeen: "Ideen",
+  fLimIn: "Inner Limit", fLimMid: "Middle Limit", fLimOut: "Outer Limit",
   vInner: "Inner Circle", vMiddle: "Middle Circle", vOuter: "Outer Circle", vNone: "aktuell kein Circle"
 };
 function LSget(k, dflt) { try { return localStorage.getItem(k) || dflt; } catch (e) { return dflt; } }
@@ -189,7 +190,8 @@ function settings() {
     '<div class="card">' + f("token", "Baserow-Token", "password") + f("tablePeople", "Tabellen-ID Herzensmenschen") +
     f("tableRel", "Tabellen-ID Beziehungsmanagement") + "</div>" +
     '<div class="card"><h3>Feldnamen</h3>' + f("fName", "Name") + f("fCircle", "Circle") + f("fDatum", "Datum") +
-    f("fFokus", "Fokus (mehrzeilig)") + f("fCheck", "Checkliste") + f("fIdeen", "Ideen") + "</div>" +
+    f("fFokus", "Fokus (mehrzeilig)") + f("fCheck", "Checkliste") + f("fIdeen", "Ideen") +
+    f("fLimIn", "Inner Limit (Feld)") + f("fLimMid", "Middle Limit (Feld)") + f("fLimOut", "Outer Limit (Feld)") + "</div>" +
     '<div class="card"><h3>Circle-Optionen (wie in Baserow)</h3>' +
     f("vInner", "Inner Circle") + f("vMiddle", "Middle Circle") + f("vOuter", "Outer Circle") + f("vNone", "Aktuell kein Circle") + "</div>" +
     '<button class="btn green" onclick="saveSettings()">💾 Speichern</button>'
@@ -209,8 +211,22 @@ async function saveSettings() {
 }
 
 // ---------- Ritual: 1. Limits ----------
+function limPatch() {
+  const o = {}; o[cfg.fLimIn] = limits.inner; o[cfg.fLimMid] = limits.middle; o[cfg.fLimOut] = limits.outer; return o;
+}
+function syncLimitsFromBaserow() {
+  const row = latestRel(); if (!row) return false;
+  const a = row[cfg.fLimIn], b = row[cfg.fLimMid], c = row[cfg.fLimOut];
+  const arr = [a, b, c];
+  if (arr.every(v => v !== null && v !== undefined && v !== "" && !isNaN(Number(v)))) {
+    limits = { inner: Math.max(1, Number(a)), middle: Math.max(1, Number(b)), outer: Math.max(1, Number(c)) };
+    saveLim(); return true;
+  }
+  return false;
+}
 async function startRitual() {
   if (!(await ensureData())) return;
+  syncLimitsFromBaserow();
   st.screen = "ritual-limits";
   const last = LSget(LS.lastRitual, null);
   render(
@@ -234,11 +250,19 @@ function editLimits() {
     '<button class="btn green" onclick="saveLimits()">💾 Übernehmen & weiter</button>'
   );
 }
-function saveLimits() {
+async function saveLimits() {
   limits = { inner: Math.max(1, +document.getElementById("limIn").value || 10),
              middle: Math.max(1, +document.getElementById("limMid").value || 20),
              outer: Math.max(1, +document.getElementById("limOut").value || 40) };
-  saveLim(); startRitual();
+  saveLim();
+  // Limits direkt in Baserow sichern (letzte Zeile updaten oder neue anlegen)
+  render('<div class="card" style="text-align:center"><span class="spin"></span> Speichere Limits in Baserow …</div>');
+  try {
+    const row = latestRel();
+    if (row) { await bh("PATCH", cfg.tableRel + "/" + row.id + "/?user_field_names=true", limPatch()); row[cfg.fLimIn] = limits.inner; row[cfg.fLimMid] = limits.middle; row[cfg.fLimOut] = limits.outer; }
+    else { await bh("POST", cfg.tableRel + "/?user_field_names=true", Object.assign({ [cfg.fDatum]: todayISO() }, limPatch())); st.rel = []; }
+  } catch (e) { await errBox("Limits sind lokal gespeichert, aber Baserow meckert: " + e.message); startRitual(); return; }
+  startRitual();
 }
 
 // ---------- Ritual: 2. Karte für Karte ziehen ----------
@@ -414,7 +438,7 @@ async function saveRitual() {
   try {
     const changed = st.people.filter(p => rt.assign[p.id] !== rt.orig[p.id]);
     for (const p of changed) await bh("PATCH", cfg.tablePeople + "/" + p.id + "/?user_field_names=true", { [cfg.fCircle]: circVal(rt.assign[p.id]) });
-    const res = await bh("POST", cfg.tableRel + "/?user_field_names=true", { [cfg.fDatum]: todayISO() });
+    const res = await bh("POST", cfg.tableRel + "/?user_field_names=true", Object.assign({ [cfg.fDatum]: todayISO() }, limPatch()));
     rt.relRowId = res.id;
     st.people = []; st.rel = []; LSset(LS.lastRitual, todayISO());
     confetti();
