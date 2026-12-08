@@ -64,7 +64,7 @@
 <canvas id="confetti"></canvas>
 <script>
 "use strict";
-const VERSION = "1.5";
+const VERSION = "1.6";
 const $app = document.getElementById("app");
 const LS = { set: "mc-settings", lim: "mc-limits", lastRitual: "mc-last-ritual" };
 
@@ -263,7 +263,7 @@ async function startRitual() {
     '<div>Inner: <b>' + limits.inner + "</b> · Middle: <b>" + limits.middle + "</b> · Outer: <b>" + limits.outer + "</b> · Rest draußen</div>" +
     (last ? '<div class="hint" style="margin-top:8px">Letztes Aussortieren: ' + fmtDate(last) + "</div>" : "") + "</div>" +
     '<div class="card">Das war deine bisherige Limit-Zahl – hat das so gepasst?</div>' +
-    '<button class="btn green" onclick="ritualDrag()">✅ Passt, weiter</button>' +
+    '<button class="btn green" onclick="chooseMode()">✅ Passt, weiter</button>' +
     '<button class="btn orange" onclick="editLimits()">✏️ Neu einstellen</button>'
   );
 }
@@ -292,9 +292,21 @@ async function saveLimits() {
   startRitual();
 }
 
-// ---------- Ritual: 2. Karte für Karte ziehen ----------
-function ritualDrag() {
-  st.screen = "ritual-drag";
+// ---------- Ritual: 2. Modus wählen ----------
+function chooseMode() {
+  st.screen = "ritual-mode";
+  const pre = st.people.filter(p => p.circle !== cfg.vNone).length;
+  render(
+    "<h1>🔄 Wie weiter?</h1>" +
+    '<div class="sub">Schritt 2: Einzelentscheidungen oder nur fixen?</div>' +
+    '<div class="card">' + (pre > 0
+      ? pre + " von " + st.people.length + " Personen sind schon in einem Circle eingeteilt."
+      : "Noch niemand ist in einem Circle eingeteilt.") + "</div>" +
+    '<button class="btn" onclick="ritualDrag()">🃏 Karte für Karte: alle Personen durchziehen</button>' +
+    '<button class="btn" onclick="fixMode()">🔧 Nur fixen: direkt zur Kreis-Prüfung (hin- und herschieben)</button>'
+  );
+}
+function initRt() {
   // Namen randomisiert: Reihenfolge mischen, damit Position in der Tabelle nicht das Urteil lenkt
   const ids = st.people.map(p => p.id);
   for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
@@ -302,7 +314,19 @@ function ritualDrag() {
          orig: Object.fromEntries(st.people.map(p => [p.id, circKey(p.circle)])), phase: "cards" };
   st.people.forEach(p => rt.assign[p.id] = rt.orig[p.id]);
   st.focusNames = currentFocusNames();
+}
+// ---------- Ritual: 2b. Karte für Karte ziehen ----------
+function ritualDrag() {
+  st.screen = "ritual-drag";
+  initRt();
   renderCard();
+}
+// ---------- Ritual: 2c. Fix-Modus: Prüfung direkt ----------
+function fixMode() {
+  initRt();
+  rt.idx = rt.queue.length; // Karten-Phase übersprungen: alle Werte gelten als gesetzt
+  rt.phase = "fix";
+  ritualResult();
 }
 function currentFocusNames() {
   const row = latestRel(); if (!row) return [];
