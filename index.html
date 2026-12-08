@@ -60,7 +60,7 @@
 <canvas id="confetti"></canvas>
 <script>
 "use strict";
-const VERSION = "1.2";
+const VERSION = "1.3";
 const $app = document.getElementById("app");
 const LS = { set: "mc-settings", lim: "mc-limits", lastRitual: "mc-last-ritual" };
 
@@ -268,7 +268,10 @@ async function saveLimits() {
 // ---------- Ritual: 2. Karte für Karte ziehen ----------
 function ritualDrag() {
   st.screen = "ritual-drag";
-  rt = { queue: st.people.map(p => p.id), idx: 0, assign: {}, history: [],
+  // Namen randomisiert: Reihenfolge mischen, damit Position in der Tabelle nicht das Urteil lenkt
+  const ids = st.people.map(p => p.id);
+  for (let i = ids.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+  rt = { order: ids, queue: ids.slice(), idx: 0, assign: {}, history: [],
          orig: Object.fromEntries(st.people.map(p => [p.id, circKey(p.circle)])), phase: "cards" };
   st.people.forEach(p => rt.assign[p.id] = rt.orig[p.id]);
   st.focusNames = currentFocusNames();
@@ -308,11 +311,11 @@ function drawRings(field) {
       (i === 3 ? ";box-shadow:0 0 0 3px #e8b58f inset" : ";border:1.5px solid rgba(0,0,0,.06)");
     field.appendChild(r);
   });
-  const lbl = [["kein Circle", 0.86], ["Outer", 0.59], ["Middle", 0.34], ["Inner", 0.10]];
+  const lbl = [["Inner", 0.11], ["Middle", 0.34], ["Outer", 0.59], ["kein Circle", 0.86]];
   lbl.forEach(([t, f]) => {
     const el = document.createElement("div");
     el.className = "ring-label"; el.textContent = t;
-    el.style.cssText = "left:50%;top:" + (f * 100) + "%;transform:translate(-50%,-50%)";
+    el.style.cssText = "left:50%;top:" + (50 - f * 50) + "%;transform:translate(-50%,-50%);z-index:3";
     field.appendChild(el);
   });
 }
@@ -342,7 +345,7 @@ function makeDraggable(el, personId, board) {
     if (hint) {
       hint.style.display = "block"; hint.textContent = ringName(ring);
       hint.style.background = ring === "inner" ? "#fde3d3" : ring === "middle" ? "#e8f0dd" : ring === "outer" ? "#e3ecf5" : "#eee8e0";
-      hint.style.left = "50%"; hint.style.top = "12%";
+      hint.style.left = "50%"; hint.style.top = "94%";
     }
     el.dataset.ring = ring;
   });
@@ -402,7 +405,7 @@ function openBoard() {
   drawRings(field);
   // Chips platzieren: pro Kreis im Ring verteilen
   const byRing = { inner: [], middle: [], outer: [], none: [] };
-  st.people.forEach(p => byRing[rt.assign[p.id]].push(p));
+  rt.order.map(id => st.people.find(p => p.id === id)).forEach(p => byRing[rt.assign[p.id]].push(p));
   Object.entries(byRing).forEach(([k, arr]) => arr.forEach((p, i) => {
     const frac = { inner: [0.10, 0.155], middle: [0.345, 0.40], outer: [0.585, 0.64], none: [0.855, 0.92] }[k];
     const rad = (frac[0] + (i % 6) * 0.008) * field.clientWidth;
