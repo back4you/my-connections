@@ -60,7 +60,7 @@
 <canvas id="confetti"></canvas>
 <script>
 "use strict";
-const VERSION = "1.0";
+const VERSION = "1.1";
 const $app = document.getElementById("app");
 const LS = { set: "mc-settings", lim: "mc-limits", lastRitual: "mc-last-ritual" };
 
@@ -70,10 +70,12 @@ const DEFAULTS = {
   fName: "Name", fCircle: "Circle", fDatum: "Datum", fFokus: "Fokus", fCheck: "Checkliste", fIdeen: "Ideen",
   vInner: "Inner Circle", vMiddle: "Middle Circle", vOuter: "Outer Circle", vNone: "aktuell kein Circle"
 };
-let cfg = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS.set) || "{}"));
-let limits = Object.assign({ inner:10, middle:20, outer:40 }, JSON.parse(localStorage.getItem(LS.lim) || "{}"));
-const saveCfg = () => localStorage.setItem(LS.set, JSON.stringify(cfg));
-const saveLim = () => localStorage.setItem(LS.lim, JSON.stringify(limits));
+function LSget(k, dflt) { try { return localStorage.getItem(k) || dflt; } catch (e) { return dflt; } }
+function LSset(k, v) { try { localStorage.setItem(k, v); } catch (e) { console.warn("localStorage nicht verfügbar:", e); } }
+let cfg = Object.assign({}, DEFAULTS, JSON.parse(LSget(LS.set, "{}")));
+let limits = Object.assign({ inner:10, middle:20, outer:40 }, JSON.parse(LSget(LS.lim, "{}")));
+const saveCfg = () => LSset(LS.set, JSON.stringify(cfg));
+const saveLim = () => LSset(LS.lim, JSON.stringify(limits));
 
 // ---------- State ----------
 let st = { people: [], rel: [], screen: "home", focusNames: [] };
@@ -181,7 +183,7 @@ async function ensureData() {
 // ---------- Einstellungen ----------
 function settings() {
   st.screen = "settings";
-  const f = (k, label, type) => "<label>" + label + '</label><input type="' + (type || "text") + ' id="set_' + k + '" value="' + esc(cfg[k]) + '">';
+  const f = (k, label, type) => "<label>" + label + '</label><input type="' + (type || "text") + '" id="set_' + k + '" value="' + esc(cfg[k]) + '">';
   render(
     "<h1>⚙️ Einstellungen</h1>" +
     '<div class="card">' + f("token", "Baserow-Token", "password") + f("tablePeople", "Tabellen-ID Herzensmenschen") +
@@ -195,14 +197,22 @@ function settings() {
 }
 async function saveSettings() {
   Object.keys(DEFAULTS).forEach(k => { const el = document.getElementById("set_" + k); if (el) cfg[k] = el.value.trim(); });
-  saveCfg(); st.people = []; st.rel = []; home();
+  saveCfg(); st.people = []; st.rel = [];
+  if (cfg.token && cfg.tablePeople && cfg.tableRel) {
+    render('<div class="card" style="text-align:center"><span class="spin"></span> Speichere & prüfe Verbindung zu Baserow …</div>');
+    try {
+      await Promise.all([loadPeople(), loadRel()]);
+      confetti();
+      home();
+    } catch (e) { await errBox(e.message); settings(); }
+  } else settings();
 }
 
 // ---------- Ritual: 1. Limits ----------
 async function startRitual() {
   if (!(await ensureData())) return;
   st.screen = "ritual-limits";
-  const last = localStorage.getItem(LS.lastRitual);
+  const last = LSget(LS.lastRitual, null);
   render(
     "<h1>🔄 Kreis-Ritual</h1>" +
     '<div class="sub">Schritt 1 von 4: Limits</div>' +
@@ -406,7 +416,7 @@ async function saveRitual() {
     for (const p of changed) await bh("PATCH", cfg.tablePeople + "/" + p.id + "/?user_field_names=true", { [cfg.fCircle]: circVal(rt.assign[p.id]) });
     const res = await bh("POST", cfg.tableRel + "/?user_field_names=true", { [cfg.fDatum]: todayISO() });
     rt.relRowId = res.id;
-    st.people = []; st.rel = []; localStorage.setItem(LS.lastRitual, todayISO());
+    st.people = []; st.rel = []; LSset(LS.lastRitual, todayISO());
     confetti();
     checklist();
   } catch (e) { await errBox(e.message); ritualResult(); }
@@ -517,7 +527,7 @@ async function showOverview() {
   const last = latestRel();
   render(
     "<h1>🌊 Übersicht</h1>" +
-    '<div class="sub">' + total + " Menschen · Aussortiert zuletzt: " + (localStorage.getItem(LS.lastRitual) ? fmtDate(localStorage.getItem(LS.lastRitual)) : (last ? fmtDate(last[cfg.fDatum] || "") : "noch nie")) + "</div>" +
+    '<div class="sub">' + total + " Menschen · Aussortiert zuletzt: " + (LSget(LS.lastRitual, null) ? fmtDate(LSget(LS.lastRitual, null)) : (last ? fmtDate(last[cfg.fDatum] || "") : "noch nie")) + "</div>" +
     section("inner") + section("middle") + section("outer") + section("none")
   );
 }
