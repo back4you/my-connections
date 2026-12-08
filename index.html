@@ -1,0 +1,531 @@
+
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>My Connections – Herzensmenschen</title>
+<style>
+  :root { font-family: -apple-system, "Segoe UI", Roboto, system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:#faf7f2; color:#2b2520; min-height:100vh; }
+  .wrap { max-width:680px; margin:0 auto; padding:18px 14px 70px; }
+  h1 { font-size:26px; margin:10px 0 4px; }
+  .sub { color:#8a7f74; font-size:13px; margin-bottom:18px; }
+  .btn { display:block; width:100%; padding:15px 16px; margin:10px 0; border:none; border-radius:14px;
+         font-size:16px; font-weight:600; cursor:pointer; background:#fff; color:#2b2520;
+         box-shadow:0 1px 3px rgba(0,0,0,.08); text-align:left; }
+  .btn.primary { background:#d97b5a; color:#fff; text-align:center; }
+  .btn.green { background:#5c9e6e; color:#fff; text-align:center; }
+  .btn.orange { background:#e0954a; color:#fff; text-align:center; }
+  .btn.small { display:inline-block; width:auto; padding:8px 14px; font-size:14px; margin:6px 6px 0 0; border-radius:10px; }
+  .btn:disabled { opacity:.45; cursor:default; }
+  .card { background:#fff; border-radius:16px; padding:16px; margin:12px 0; box-shadow:0 1px 4px rgba(0,0,0,.07); }
+  label { display:block; font-size:13px; font-weight:600; color:#6d6257; margin:12px 0 4px; }
+  input[type=text], input[type=password], input[type=number], textarea, select {
+    width:100%; padding:11px 12px; border:1.5px solid #e4dccf; border-radius:10px; font-size:15px; background:#fff; font-family:inherit; }
+  textarea { min-height:120px; resize:vertical; }
+  .footer { text-align:center; color:#b3a899; font-size:12px; margin-top:30px; }
+  .hint { font-size:13px; color:#8a7f74; }
+  .badge { display:inline-block; font-size:12px; padding:3px 9px; border-radius:20px; margin-right:6px; font-weight:600; }
+  .b-inner { background:#fde3d3; color:#b34f24; } .b-middle { background:#e8f0dd; color:#4e7a3a; }
+  .b-outer { background:#e3ecf5; color:#38618c; } .b-none { background:#eee8e0; color:#8a7f74; }
+  .b-fokus { background:#fff3c2; color:#8a6d00; }
+  .count { font-size:14px; font-weight:700; margin:4px 0; }
+  .ok { color:#4e7a3a; } .over { color:#c0392b; }
+  /* Drag-Feld (Karten-Modus + Board) */
+  #field { position:relative; width:100%; max-width:520px; margin:14px auto; aspect-ratio:1/1; touch-action:none; user-select:none; }
+  .ring { position:absolute; border-radius:50%; pointer-events:none; }
+  .ring-label { position:absolute; font-size:11px; font-weight:700; color:#9a8d7e; pointer-events:none; }
+  .pcard { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); background:#fff; border-radius:14px;
+           padding:14px 18px; font-size:18px; font-weight:700; box-shadow:0 4px 14px rgba(0,0,0,.18); cursor:grab; z-index:5;
+           max-width:70%; text-align:center; }
+  .chip { position:absolute; transform:translate(-50%,-50%); background:#fff; border-radius:10px; padding:6px 10px;
+          font-size:13px; font-weight:600; box-shadow:0 2px 6px rgba(0,0,0,.15); cursor:grab; z-index:5; white-space:nowrap; }
+  .drop-hint { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font-size:15px; font-weight:800;
+               padding:8px 16px; border-radius:12px; z-index:4; pointer-events:none; }
+  .overlay { position:fixed; inset:0; background:rgba(40,30,20,.45); z-index:50; display:flex; align-items:center; justify-content:center; padding:20px; }
+  .dialog { background:#fff; border-radius:18px; padding:22px; max-width:420px; width:100%; box-shadow:0 10px 40px rgba(0,0,0,.3); }
+  .dialog h3 { margin:0 0 10px; font-size:18px; }
+  #confetti { position:fixed; inset:0; pointer-events:none; z-index:99; }
+  .listrow { display:flex; align-items:center; gap:8px; padding:8px 6px; border-bottom:1px solid #f0eae0; font-size:15px; }
+  .checkitem { display:flex; gap:10px; align-items:flex-start; padding:10px 4px; font-size:15px; border-bottom:1px solid #f0eae0; cursor:pointer; }
+  .checkitem input { width:20px; height:20px; margin-top:1px; }
+  .spin { display:inline-block; width:18px; height:18px; border:3px solid #e4dccf; border-top-color:#d97b5a; border-radius:50%;
+          animation:sp 1s linear infinite; vertical-align:-3px; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<canvas id="confetti"></canvas>
+<script>
+"use strict";
+const VERSION = "1.0";
+const $app = document.getElementById("app");
+const LS = { set: "mc-settings", lim: "mc-limits", lastRitual: "mc-last-ritual" };
+
+// ---------- Einstellungen ----------
+const DEFAULTS = {
+  token: "", tablePeople: "", tableRel: "",
+  fName: "Name", fCircle: "Circle", fDatum: "Datum", fFokus: "Fokus", fCheck: "Checkliste", fIdeen: "Ideen",
+  vInner: "Inner Circle", vMiddle: "Middle Circle", vOuter: "Outer Circle", vNone: "aktuell kein Circle"
+};
+let cfg = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(LS.set) || "{}"));
+let limits = Object.assign({ inner:10, middle:20, outer:40 }, JSON.parse(localStorage.getItem(LS.lim) || "{}"));
+const saveCfg = () => localStorage.setItem(LS.set, JSON.stringify(cfg));
+const saveLim = () => localStorage.setItem(LS.lim, JSON.stringify(limits));
+
+// ---------- State ----------
+let st = { people: [], rel: [], screen: "home", focusNames: [] };
+let rt = null; // Ritual: {queue, idx, assign, orig, phase, checklist:{}, ideen:""}
+
+// ---------- Baserow ----------
+const BAPI = "https://api.baserow.io/api/database/rows/table/";
+function bh(method, path, body) {
+  return fetch(BAPI + path, {
+    method, headers: { Authorization: "Token " + cfg.token, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined
+  }).then(async r => {
+    if (!r.ok) throw new Error("Baserow " + r.status + ": " + (await r.text()).slice(0, 200));
+    return method === "DELETE" ? null : r.json();
+  });
+}
+async function loadTable(tid) {
+  const rows = []; let page = 1;
+  while (true) {
+    const res = await bh("GET", tid + "/?user_field_names=true&page=" + page + "&page_size=200");
+    rows.push(...res.results);
+    if (!res.next) break; page++;
+  }
+  return rows;
+}
+const loadPeople = () => loadTable(cfg.tablePeople).then(rs => {
+  st.people = rs.map(r => ({ id: r.id, name: String(r[cfg.fName] || "").trim(), circle: circleOf(r) })).filter(p => p.name);
+});
+const loadRel = () => loadTable(cfg.tableRel).then(rs => { st.rel = rs; });
+
+function circleOf(row) {
+  const v = row[cfg.fCircle];
+  const val = (typeof v === "object" && v) ? v.value : v;
+  return val || cfg.vNone;
+}
+const latestRel = () => st.rel.length ? st.rel.reduce((a, b) => (String(a[cfg.fDatum] || "") >= String(b[cfg.fDatum] || "") ? a : b)) : null;
+
+// ---------- Helpers ----------
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const todayISO = () => new Date().toISOString().slice(0, 10);
+function fmtDate(iso) { const d = new Date(iso + "T12:00:00Z"); return d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }); }
+const CIRCLES = ["inner", "middle", "outer", "none"];
+const circVal = k => k === "inner" ? cfg.vInner : k === "middle" ? cfg.vMiddle : k === "outer" ? cfg.vOuter : cfg.vNone;
+const circKey = v => v === cfg.vInner ? "inner" : v === cfg.vMiddle ? "middle" : v === cfg.vOuter ? "outer" : "none";
+function confetti() {
+  const cv = document.getElementById("confetti"), ctx = cv.getContext("2d");
+  cv.width = innerWidth; cv.height = innerHeight;
+  const parts = Array.from({ length: 90 }, () => ({
+    x: Math.random() * cv.width, y: -20 - Math.random() * 120,
+    r: 4 + Math.random() * 5, c: ["#d97b5a","#5c9e6e","#e0954a","#38618c","#f2c14e"][Math.floor(Math.random() * 5)],
+    vy: 2.5 + Math.random() * 3, vx: (Math.random() - .5) * 2, rot: Math.random() * Math.PI
+  }));
+  let t = 0;
+  (function anim() {
+    ctx.clearRect(0, 0, cv.width, cv.height); t++;
+    parts.forEach(p => { p.y += p.vy; p.x += p.vx; p.rot += .1;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = p.c; ctx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r); ctx.restore(); });
+    if (t < 90) requestAnimationFrame(anim); else ctx.clearRect(0, 0, cv.width, cv.height);
+  })();
+}
+function askDialog(html, buttons) {
+  return new Promise(resolve => {
+    const ov = document.createElement("div"); ov.className = "overlay";
+    ov.innerHTML = '<div class="dialog">' + html + buttons.map((b, i) =>
+      '<button class="btn ' + (b.cls || "green") + '" data-i="' + i + '">' + esc(b.label) + "</button>").join("") + "</div>";
+    document.body.appendChild(ov);
+    ov.querySelectorAll("button").forEach(btn => btn.onclick = () => { ov.remove(); resolve(parseInt(btn.dataset.i)); });
+  });
+}
+async function errBox(msg) { await askDialog("<h3>⚠️ Fehler</h3><p>" + esc(msg) + "</p>", [{ label: "OK" }]); }
+
+// Namens-Ähnlichkeit (Bigramm-Dice)
+const norm = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zäöüß ]/g, "").trim();
+function bigrams(s) { const set = new Set(); s = s.replace(/\s+/g, " "); for (let i = 0; i < s.length - 1; i++) set.add(s.slice(i, i + 2)); return set; }
+function sim(a, b) {
+  const A = bigrams(a), B = bigrams(b); if (!A.size || !B.size) return 0;
+  let inter = 0; A.forEach(g => { if (B.has(g)) inter++; });
+  return 2 * inter / (A.size + B.size);
+}
+
+// ---------- Rendering Grundgerüst ----------
+function render(inner) { $app.innerHTML = inner + '<div class="footer">My Connections v' + VERSION + "</div>"; }
+function home() {
+  st.screen = "home";
+  const n = st.people.length;
+  render(
+    "<h1>🫀 Herzensmenschen</h1>" +
+    '<div class="sub">Deine Beziehungen in Kreisen – Aussortieren, Fokus setzen, dranbleiben.</div>' +
+    '<button class="btn" onclick="startRitual()">🔄 Aussortieren (Kreis-Ritual)</button>' +
+    '<button class="btn" onclick="openFokus()">⭐ Wer ist mir gerade wichtig?</button>' +
+    '<button class="btn" onclick="showOverview()">🌊 Übersicht</button>' +
+    '<button class="btn" onclick="settings()">⚙️ Einstellungen</button>' +
+    (n ? '<div class="hint" style="margin-top:10px">' + n + " Menschen geladen</div>" : "")
+  );
+}
+async function ensureData() {
+  if (!cfg.token || !cfg.tablePeople || !cfg.tableRel) { await settings(); return false; }
+  if (!st.people.length) {
+    render('<div class="card" style="text-align:center"><span class="spin"></span> Lade aus Baserow …</div>');
+    try { await Promise.all([loadPeople(), loadRel()]); } catch (e) { await errBox(e.message); home(); return false; }
+  }
+  return true;
+}
+
+// ---------- Einstellungen ----------
+function settings() {
+  st.screen = "settings";
+  const f = (k, label, type) => "<label>" + label + '</label><input type="' + (type || "text") + ' id="set_' + k + '" value="' + esc(cfg[k]) + '">';
+  render(
+    "<h1>⚙️ Einstellungen</h1>" +
+    '<div class="card">' + f("token", "Baserow-Token", "password") + f("tablePeople", "Tabellen-ID Herzensmenschen") +
+    f("tableRel", "Tabellen-ID Beziehungsmanagement") + "</div>" +
+    '<div class="card"><h3>Feldnamen</h3>' + f("fName", "Name") + f("fCircle", "Circle") + f("fDatum", "Datum") +
+    f("fFokus", "Fokus (mehrzeilig)") + f("fCheck", "Checkliste") + f("fIdeen", "Ideen") + "</div>" +
+    '<div class="card"><h3>Circle-Optionen (wie in Baserow)</h3>' +
+    f("vInner", "Inner Circle") + f("vMiddle", "Middle Circle") + f("vOuter", "Outer Circle") + f("vNone", "Aktuell kein Circle") + "</div>" +
+    '<button class="btn green" onclick="saveSettings()">💾 Speichern</button>'
+  );
+}
+async function saveSettings() {
+  Object.keys(DEFAULTS).forEach(k => { const el = document.getElementById("set_" + k); if (el) cfg[k] = el.value.trim(); });
+  saveCfg(); st.people = []; st.rel = []; home();
+}
+
+// ---------- Ritual: 1. Limits ----------
+async function startRitual() {
+  if (!(await ensureData())) return;
+  st.screen = "ritual-limits";
+  const last = localStorage.getItem(LS.lastRitual);
+  render(
+    "<h1>🔄 Kreis-Ritual</h1>" +
+    '<div class="sub">Schritt 1 von 4: Limits</div>' +
+    '<div class="card"><div class="count">Deine bisherigen Limits:</div>' +
+    '<div>Inner: <b>' + limits.inner + "</b> · Middle: <b>" + limits.middle + "</b> · Outer: <b>" + limits.outer + "</b> · Rest draußen</div>" +
+    (last ? '<div class="hint" style="margin-top:8px">Letztes Aussortieren: ' + fmtDate(last) + "</div>" : "") + "</div>" +
+    '<div class="card">Das war deine bisherige Limit-Zahl – hat das so gepasst?</div>' +
+    '<button class="btn green" onclick="ritualDrag()">✅ Passt, weiter</button>' +
+    '<button class="btn orange" onclick="editLimits()">✏️ Neu einstellen</button>'
+  );
+}
+function editLimits() {
+  st.screen = "ritual-limits-edit";
+  render(
+    "<h1>✏️ Limits neu einstellen</h1>" +
+    '<div class="card"><label>Inner Circle (max.)</label><input type="number" id="limIn" value="' + limits.inner + '">' +
+    '<label>Middle Circle (max.)</label><input type="number" id="limMid" value="' + limits.middle + '">' +
+    '<label>Outer Circle (max.)</label><input type="number" id="limOut" value="' + limits.outer + '"></div>' +
+    '<button class="btn green" onclick="saveLimits()">💾 Übernehmen & weiter</button>'
+  );
+}
+function saveLimits() {
+  limits = { inner: Math.max(1, +document.getElementById("limIn").value || 10),
+             middle: Math.max(1, +document.getElementById("limMid").value || 20),
+             outer: Math.max(1, +document.getElementById("limOut").value || 40) };
+  saveLim(); startRitual();
+}
+
+// ---------- Ritual: 2. Karte für Karte ziehen ----------
+function ritualDrag() {
+  st.screen = "ritual-drag";
+  rt = { queue: st.people.map(p => p.id), idx: 0, assign: {}, history: [],
+         orig: Object.fromEntries(st.people.map(p => [p.id, circKey(p.circle)])), phase: "cards" };
+  st.people.forEach(p => rt.assign[p.id] = rt.orig[p.id]);
+  st.focusNames = currentFocusNames();
+  renderCard();
+}
+function currentFocusNames() {
+  const row = latestRel(); if (!row) return [];
+  return String(row[cfg.fFokus] || "").split("\n").map(s => s.trim()).filter(Boolean).map(norm);
+}
+const isFokus = p => st.focusNames.includes(norm(p.name));
+function renderCard() {
+  if (rt.idx >= rt.queue.length) { ritualResult(); return; }
+  const p = st.people.find(x => x.id === rt.queue[rt.idx]);
+  const done = rt.idx, total = rt.queue.length;
+  render(
+    "<h1>🔄 Kreis-Ritual</h1>" +
+    '<div class="sub">Schritt 2 von 4 · Person ' + (done + 1) + " / " + total + " · Karte in einen Kreis ziehen (weiter außen = weniger nah)</div>" +
+    '<div id="field">' +
+    '<div class="pcard" id="draggable">' + esc(p.name) +
+    (isFokus(p) ? '<div class="badge b-fokus" style="margin-top:8px">⭐ hattest du kürzlich im Fokus</div>' : "") +
+    (rt.orig[p.id] !== "none" ? '<div class="hint" style="margin-top:6px">bisher: ' + esc(circVal(rt.orig[p.id])) + "</div>" : "") +
+    "</div>" +
+    '<div class="drop-hint" id="drophint" style="display:none"></div>' +
+    "</div>" +
+    '<div style="text-align:center"><button class="btn small" id="undoBtn" ' + (rt.history.length ? "" : "disabled") + ' onclick="undoAssign()">↩️ Zurück</button></div>'
+  );
+  makeDraggable(document.getElementById("draggable"), p.id, false);
+}
+function drawRings(field) {
+  const W = field.clientWidth, c = W / 2;
+  const sizes = [1.0, 0.72, 0.46, 0.22], fills = ["#f3ede4", "#e3ecf5", "#e8f0dd", "#fde3d3"];
+  field.querySelectorAll(".ring").forEach(r => r.remove());
+  sizes.forEach((s, i) => {
+    const d = W * s, r = document.createElement("div");
+    r.className = "ring";
+    r.style.cssText = "left:" + (c - d / 2) + "px;top:" + (c - d / 2) + "px;width:" + d + "px;height:" + d + "px;background:" + fills[i] +
+      (i === 3 ? ";box-shadow:0 0 0 3px #e8b58f inset" : ";border:1.5px solid rgba(0,0,0,.06)");
+    field.appendChild(r);
+  });
+  const lbl = [["kein Circle", 0.86], ["Outer", 0.59], ["Middle", 0.34], ["Inner", 0.10]];
+  lbl.forEach(([t, f]) => {
+    const el = document.createElement("div");
+    el.className = "ring-label"; el.textContent = t;
+    el.style.cssText = "left:50%;top:" + (f * 100) + "%;transform:translate(-50%,-50%)";
+    field.appendChild(el);
+  });
+}
+function ringFromDist(field, dx, dy) {
+  const W = field.clientWidth, dist = Math.hypot(dx, dy) / (W / 2);
+  if (dist < 0.22) return "inner";
+  if (dist < 0.46) return "middle";
+  if (dist < 0.72) return "outer";
+  return "none";
+}
+const ringName = k => k === "inner" ? "⭐ Inner Circle" : k === "middle" ? "🌿 Middle Circle" : k === "outer" ? "🌊 Outer Circle" : "🚫 Kein Circle";
+function makeDraggable(el, personId, board) {
+  const field = el.closest("#field");
+  drawRings(field);
+  let sx = 0, sy = 0, dragging = false;
+  el.addEventListener("pointerdown", e => {
+    dragging = true; sx = e.clientX; sy = e.clientY;
+    el.setPointerCapture(e.pointerId); el.style.transition = "none"; e.preventDefault();
+  });
+  el.addEventListener("pointermove", e => {
+    if (!dragging) return;
+    const fr = field.getBoundingClientRect();
+    el.style.left = (e.clientX - fr.left) + "px"; el.style.top = (e.clientY - fr.top) + "px";
+    el.style.transform = "translate(-50%,-50%)";
+    const ring = ringFromDist(field, e.clientX - fr.left - fr.width / 2, e.clientY - fr.top - fr.height / 2);
+    const hint = field.querySelector(board ? "#drophint" : "#drophint");
+    if (hint) {
+      hint.style.display = "block"; hint.textContent = ringName(ring);
+      hint.style.background = ring === "inner" ? "#fde3d3" : ring === "middle" ? "#e8f0dd" : ring === "outer" ? "#e3ecf5" : "#eee8e0";
+      hint.style.left = "50%"; hint.style.top = "12%";
+    }
+    el.dataset.ring = ring;
+  });
+  el.addEventListener("pointerup", () => {
+    if (!dragging) return; dragging = false;
+    const ring = el.dataset.ring;
+    if (board) { boardMove(personId, ring, el); return; }
+    if (ring) {
+      rt.history.push(rt.queue[rt.idx]);
+      rt.assign[personId] = ring; rt.idx++; renderCard();
+    } else renderCard();
+  });
+}
+function undoAssign() {
+  if (!rt.history.length) return;
+  const id = rt.history.pop(); rt.idx--; rt.queue[rt.idx] = id; renderCard();
+}
+
+// ---------- Ritual: 3. Ergebnis + Limit-Ausgleich ----------
+function countsOf(assign) {
+  const c = { inner: 0, middle: 0, outer: 0, none: 0 };
+  Object.values(assign || rt.assign).forEach(k => c[k]++);
+  return c;
+}
+function ritualResult() {
+  st.screen = "ritual-result";
+  const c = countsOf(), lim = limits;
+  const row = k => {
+    const L = k === "none" ? null : lim[k + ""]; // none unbegrenzt
+    const over = L !== null && c[k] > L;
+    return '<div class="listrow"><span class="badge b-' + k + '">' + ringName(k) + '</span><span class="count ' + (over ? "over" : "ok") + '">' + c[k] + (L !== null ? " / " + L : "") + "</span></div>";
+  };
+  const anyOver = (c.inner > lim.inner) || (c.middle > lim.middle) || (c.outer > lim.outer);
+  render(
+    "<h1>🔄 Kreis-Ritual</h1>" +
+    '<div class="sub">Schritt 3 von 4 · Ergebnis</div>' +
+    '<div class="card">' + row("inner") + row("middle") + row("outer") + row("none") + "</div>" +
+    (anyOver
+      ? '<div class="card">⛔ Limits überschritten. Verschiebe Personen so, dass es wieder passt – erst dann kannst du speichern.</div>' +
+        '<button class="btn orange" onclick="openBoard()">✏️ Alle gleichzeitig ziehen</button>'
+      : '<button class="btn green" onclick="saveRitual()">✅ Ergebnis speichern</button>') +
+    (rt.phase === "board" || anyOver ? "" : "")
+  );
+}
+function openBoard() {
+  st.screen = "ritual-board";
+  const c = countsOf();
+  const cnt = k => '<span class="count ' + ((k !== "none" && c[k] > limits[k]) ? "over" : "ok") + '" id="cnt_' + k + '">' + ringName(k) + ": " + c[k] + (k !== "none" ? " / " + limits[k] : "") + "</span>";
+  render(
+    "<h1>✏️ Limit-Ausgleich</h1>" +
+    '<div class="sub">Zieh die Karten in die Kreise, bis die Zahlen (oben) grün sind. Danach oben auf Speichern.</div>' +
+    '<div class="card" id="countbar" style="display:flex;flex-direction:column;gap:2px">' + cnt("inner") + cnt("middle") + cnt("outer") + cnt("none") + "</div>" +
+    '<div id="field" style="max-width:460px"></div>' +
+    '<button class="btn green" id="boardSave" onclick="boardSaveCheck()">✅ Speichern</button>'
+  );
+  const field = document.getElementById("field");
+  drawRings(field);
+  // Chips platzieren: pro Kreis im Ring verteilen
+  const byRing = { inner: [], middle: [], outer: [], none: [] };
+  st.people.forEach(p => byRing[rt.assign[p.id]].push(p));
+  Object.entries(byRing).forEach(([k, arr]) => arr.forEach((p, i) => {
+    const frac = { inner: [0.10, 0.155], middle: [0.345, 0.40], outer: [0.585, 0.64], none: [0.855, 0.92] }[k];
+    const rad = (frac[0] + (i % 6) * 0.008) * field.clientWidth;
+    const ang = (i / Math.max(arr.length, 1)) * Math.PI * 2 + (k === "none" ? 0.4 : 0);
+    const chip = document.createElement("div");
+    chip.className = "chip"; chip.textContent = p.name; chip.style.cursor = "grab";
+    chip.style.left = (field.clientWidth / 2 + Math.cos(ang) * rad) + "px";
+    chip.style.top = (field.clientHeight / 2 + Math.sin(ang) * rad) + "px";
+    chip.dataset.ring = k; field.appendChild(chip);
+    makeDraggable(chip, p.id, true);
+  }));
+  boardSaveCheck();
+}
+function boardMove(personId, ring, el) {
+  rt.assign[personId] = ring; el.dataset.ring = ring;
+  const c = countsOf();
+  ["inner", "middle", "outer", "none"].forEach(k => {
+    const e = document.getElementById("cnt_" + k);
+    if (e) { e.textContent = ringName(k) + ": " + c[k] + (k !== "none" ? " / " + limits[k] : "");
+      e.className = "count " + ((k !== "none" && c[k] > limits[k]) ? "over" : "ok"); }
+  });
+  boardSaveCheck();
+}
+function boardSaveCheck() {
+  const c = countsOf();
+  const ok = c.inner <= limits.inner && c.middle <= limits.middle && c.outer <= limits.outer;
+  const b = document.getElementById("boardSave");
+  if (b) { b.disabled = !ok; b.textContent = ok ? "✅ Speichern" : "⛔ Noch über den Limits"; }
+  return ok;
+}
+async function saveRitual() {
+  render('<div class="card" style="text-align:center"><span class="spin"></span> Speichere in Baserow …</div>');
+  try {
+    const changed = st.people.filter(p => rt.assign[p.id] !== rt.orig[p.id]);
+    for (const p of changed) await bh("PATCH", cfg.tablePeople + "/" + p.id + "/?user_field_names=true", { [cfg.fCircle]: circVal(rt.assign[p.id]) });
+    const res = await bh("POST", cfg.tableRel + "/?user_field_names=true", { [cfg.fDatum]: todayISO() });
+    rt.relRowId = res.id;
+    st.people = []; st.rel = []; localStorage.setItem(LS.lastRitual, todayISO());
+    confetti();
+    checklist();
+  } catch (e) { await errBox(e.message); ritualResult(); }
+}
+
+// ---------- Ritual: 4. Checkliste pro Termin ----------
+const CHECKITEMS = [
+  "📱 Handy: Notification-Einstellungen prüfen (wer darf durchkommen, wer nicht)",
+  "👥 Kontakte umbenennen (z. B. ⭐-Präfix für Herzensmenschen)",
+  "📅 Zeitfenster für Herzensmenschen diese Woche einplanen",
+  "🗑️ Ausgesonderte Kontakte aufräumen (Telefon, Messenger, Social Media)",
+  "✉️ Jemandem aus dem Inner Circle heute schreiben oder schreiben wollen"
+];
+function checklist() {
+  st.screen = "ritual-check";
+  render(
+    "<h1>✅ Umsetzungs-Checkliste</h1>" +
+    '<div class="sub">Schritt 4 von 4 · zu deinem Aussortieren vom ' + fmtDate(todayISO()) + "</div>" +
+    '<div class="card">' + CHECKITEMS.map((c, i) =>
+      '<label class="checkitem"><input type="checkbox" data-i="' + i + '"><span>' + esc(c) + "</span></label>").join("") + "</div>" +
+    '<div class="card"><label>Ideen, wie ich Beziehungen verstärken will (eine Person pro Zeile, gern "Name: Idee")</label>' +
+    '<textarea id="ideen" placeholder="z. B. Paul: gemeinsam klettern gehen"></textarea></div>' +
+    '<button class="btn green" onclick="saveChecklist()">💾 Fertig & speichern</button>'
+  );
+}
+async function saveChecklist() {
+  const checked = CHECKITEMS.filter((c, i) => document.querySelector('[data-i="' + i + '"]').checked);
+  const ideen = document.getElementById("ideen").value.trim();
+  try {
+    await bh("PATCH", cfg.tableRel + "/" + rt.relRowId + "/?user_field_names=true",
+      { [cfg.fCheck]: checked.join("\n") || "(nichts angehakt)", [cfg.fIdeen]: ideen });
+    st.rel = []; confetti();
+    home();
+  } catch (e) { await errBox(e.message); }
+}
+
+// ---------- Fokus-Modus ----------
+async function openFokus() {
+  if (!(await ensureData())) return;
+  st.screen = "fokus";
+  const row = latestRel();
+  const txt = row ? String(row[cfg.fFokus] || "") : "";
+  render(
+    "<h1>⭐ Wer ist mir gerade wichtig?</h1>" +
+    '<div class="sub">Eine Person pro Zeile – mit wem willst du gerade in Kontakt sein?</div>' +
+    '<div class="card"><textarea id="fokustxt" style="min-height:180px" placeholder="Paul\nEmma\n…">' + esc(txt) + "</textarea></div>" +
+    '<button class="btn green" onclick="saveFokus()">💾 Speichern & abgleichen</button>'
+  );
+}
+async function saveFokus() {
+  const lines = document.getElementById("fokustxt").value.split("\n").map(s => s.trim()).filter(Boolean);
+  if (!lines.length && !await confirmEmpty()) return;
+  render('<div class="card" style="text-align:center"><span class="spin"></span> Prüfe Namen …</div>');
+  const people = st.people;
+  let text = lines.slice();
+  for (const line of lines) {
+    const n = norm(line);
+    const exact = people.find(p => norm(p.name) === n);
+    if (exact) continue;
+    let best = null, bestS = 0;
+    people.forEach(p => { const s = sim(n, norm(p.name)); if (s > bestS) { bestS = s; best = p; } });
+    if (best && bestS >= 0.55) {
+      const i = await askDialog('"<b>' + esc(line) + '</b>" ähnelt <b>' + esc(best.name) + "</b> (" + Math.round(bestS * 100) + "% Übereinstimmung). Meintest du dieselbe Person?", [
+        { label: "✅ Ja, " + best.name + " meinen", cls: "green" }, { label: "➕ Nein, neue Person", cls: "orange" }]);
+      if (i === 0) text = text.map(t => t === line ? best.name : t);
+      else if (i === 1) await maybeAdd(line);
+    } else {
+      const i = await askDialog('<b>' + esc(line) + "</b> ist (noch) nicht in deinen Herzensmenschen. Zur Tabelle hinzufügen?", [
+        { label: "➕ Hinzufügen (kein Circle)", cls: "green" }, { label: "⏭️ Überspringen", cls: "orange" }]);
+      if (i === 0) await maybeAdd(line);
+    }
+  }
+  try {
+    let row = latestRel();
+    if (!row) {
+      const res = await bh("POST", cfg.tableRel + "/?user_field_names=true", { [cfg.fDatum]: todayISO() });
+      row = res; st.rel = [];
+    }
+    await bh("PATCH", cfg.tableRel + "/" + row.id + "/?user_field_names=true", { [cfg.fFokus]: text.join("\n") });
+    await loadPeople().catch(() => {});
+    st.rel = [];
+    confetti(); home();
+  } catch (e) { await errBox(e.message); }
+}
+async function confirmEmpty() { return (await askDialog("Die Liste ist leer – wirklich speichern?", [{ label: "Ja, leeren", cls: "orange" }, { label: "Abbrechen" }])) === 0; }
+async function maybeAdd(name) {
+  try {
+    await bh("POST", cfg.tablePeople + "/?user_field_names=true", { [cfg.fName]: name, [cfg.fCircle]: cfg.vNone });
+    st.people = [];
+  } catch (e) { await errBox(e.message); }
+}
+
+// ---------- Übersicht ----------
+async function showOverview() {
+  if (!(await ensureData())) return;
+  st.screen = "overview";
+  const groups = { inner: [], middle: [], outer: [], none: [] };
+  const fokus = currentFocusNames();
+  st.people.forEach(p => groups[circKey(p.circle)].push(p));
+  const total = st.people.length;
+  const over = k => k !== "none" && groups[k].length > limits[k];
+  const section = k => {
+    if (!groups[k].length) return "";
+    const L = k === "none" ? " · Rest draußen" : " · Limit " + limits[k];
+    return '<div class="card"><div class="count ' + (over(k) ? "over" : "ok") + '">' + ringName(k) + " · " + groups[k].length + L + "</div>" +
+      groups[k].map(p => '<div class="listrow">' + (fokus.includes(norm(p.name)) ? '<span title="im Fokus">⭐</span>' : "<span></span>") + esc(p.name) + "</div>").join("") + "</div>";
+  };
+  const last = latestRel();
+  render(
+    "<h1>🌊 Übersicht</h1>" +
+    '<div class="sub">' + total + " Menschen · Aussortiert zuletzt: " + (localStorage.getItem(LS.lastRitual) ? fmtDate(localStorage.getItem(LS.lastRitual)) : (last ? fmtDate(last[cfg.fDatum] || "") : "noch nie")) + "</div>" +
+    section("inner") + section("middle") + section("outer") + section("none")
+  );
+}
+
+// PWA-artig lokal merken, damit Token etc. bleiben
+window.addEventListener("DOMContentLoaded", home);
+home();
+</script>
+</body>
+</html>
